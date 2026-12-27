@@ -49,10 +49,11 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         // Allow all origins for development
-        configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
-                .map(String::trim)
-                .filter(origin -> !origin.isEmpty())
-                .toList());
+        java.util.LinkedHashSet<String> origins = new java.util.LinkedHashSet<>(Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim).filter(origin -> !origin.isEmpty()).toList());
+        origins.add("http://localhost:5173");
+        origins.add("https://nexts7ge.netlify.app");
+        configuration.setAllowedOrigins(java.util.List.copyOf(origins));
 
         // Allow all common HTTP methods
         configuration.setAllowedMethods(Arrays.asList(

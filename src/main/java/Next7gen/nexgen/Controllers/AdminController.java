@@ -6,17 +6,13 @@ import Next7gen.nexgen.Models.Admin;
 import Next7gen.nexgen.Models.Course;
 import Next7gen.nexgen.Repositories.AdminRepository;
 import Next7gen.nexgen.Repositories.CourseRepository;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
+import Next7gen.nexgen.Services.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,18 +20,14 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
+    @Autowired
+    private TokenService tokenService;
 
     @Autowired
     private AdminRepository adminRepository;
 
     @Autowired
     private CourseRepository courseRepository;
-
-    @Value("${jwt.secret}")
-    private String jwtSecret;
-
-    @Value("${jwt.expiration}")
-    private long jwtExpiration;
 
     @Value("${admin.master.username}")
     private String masterUsername;
@@ -276,39 +268,10 @@ public class AdminController {
     }
 
     private String generateToken(String username) {
-        return Jwts.builder()
-                .setSubject(username)
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + jwtExpiration))
-                .signWith(SignatureAlgorithm.HS256, jwtSecret)
-                .compact();
+        return tokenService.issue(username, "ADMIN");
     }
 
     private String validateAndGetUsername(String authHeader) {
-        System.out.println("🔍 Validating token...");
-        System.out.println("🔍 Auth Header: " + authHeader);
-
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            System.out.println("❌ Invalid auth header format");
-            return null;
-        }
-
-        String token = authHeader.substring(7);
-        System.out.println("🔍 Token: " + token.substring(0, Math.min(token.length(), 30)) + "...");
-
-        try {
-            Claims claims = Jwts.parser()
-                    .setSigningKey(jwtSecret)
-                    .parseClaimsJws(token)
-                    .getBody();
-
-            String username = claims.getSubject();
-            System.out.println("✅ Token valid! Username: " + username);
-            return username;
-        } catch (Exception e) {
-            System.out.println("❌ Token validation error: " + e.getMessage());
-            e.printStackTrace();
-            return null;
-        }
+        return tokenService.subjectFor(authHeader, "ADMIN");
     }
 }

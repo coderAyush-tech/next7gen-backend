@@ -27,7 +27,7 @@ public class ApiExceptionHandler {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(
                         "success", false,
-                        "message", "Please correct the highlighted admission details.",
+                        "message", "Please correct the highlighted details.",
                         "errors", errors
                 ));
     }

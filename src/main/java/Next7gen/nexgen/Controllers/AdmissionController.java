@@ -3,10 +3,9 @@ package Next7gen.nexgen.Controllers;
 import Next7gen.nexgen.Models.Admission;
 import Next7gen.nexgen.Repositories.AdmissionRepository;
 import Next7gen.nexgen.Services.EmailService;
-import io.jsonwebtoken.Jwts;
+import Next7gen.nexgen.Services.TokenService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,8 +28,8 @@ public class AdmissionController {
     @Autowired
     private EmailService emailService;
 
-    @Value("${jwt.secret}")
-    private String jwtSecret;
+    @Autowired
+    private TokenService tokenService;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> submitAdmission(@Valid @RequestBody Admission admission) {
@@ -74,14 +73,6 @@ public class AdmissionController {
     }
 
     private boolean hasValidToken(String authorization) {
-        if (authorization == null || !authorization.startsWith("Bearer ")) {
-            return false;
-        }
-        try {
-            Jwts.parser().setSigningKey(jwtSecret).parseClaimsJws(authorization.substring(7));
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
+        return tokenService.subjectFor(authorization, "ADMIN") != null;
     }
 }
