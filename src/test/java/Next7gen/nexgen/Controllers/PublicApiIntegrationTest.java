@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -95,5 +96,17 @@ class PublicApiIntegrationTest {
                 .andExpect(jsonPath("$.errors.email").value("Email must be valid"))
                 .andExpect(jsonPath("$.errors.phone").value("Phone must be valid"))
                 .andExpect(jsonPath("$.errors.course").value("Course is required"));
+    }
+
+    @Test
+    void databaseOutageReturnsJsonInsteadOfAnHtmlErrorPage() throws Exception {
+        when(courseRepository.findAll())
+                .thenThrow(new DataAccessResourceFailureException("MongoDB unavailable"));
+
+        mockMvc.perform(get("/api/courses").accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("The database is temporarily unavailable. Please try again shortly."));
     }
 }
