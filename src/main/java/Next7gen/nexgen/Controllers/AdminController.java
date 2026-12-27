@@ -101,7 +101,6 @@ public class AdminController {
                                        @RequestHeader(value = "Authorization", required = false) String authHeader) {
         System.out.println("========================================");
         System.out.println("📝 Add Course Request Received");
-        System.out.println("📝 Auth Header: " + authHeader);
         System.out.println("📝 Course Name: " + course.getName());
         System.out.println("========================================");
 
