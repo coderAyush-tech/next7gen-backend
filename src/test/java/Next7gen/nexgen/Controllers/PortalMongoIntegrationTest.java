@@ -106,9 +106,29 @@ class PortalMongoIntegrationTest {
                 .andExpect(jsonPath("$.subjects[1]").value("Math"));
         mvc.perform(get("/api/admin/students/" + teacherId).header("Authorization", admin))
                 .andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/teachers").header("Authorization", admin).param("search", "mongo test"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.teachers.length()").value(1))
+                .andExpect(jsonPath("$.teachers[0].id").value(teacherId))
+                .andExpect(jsonPath("$.teachers[0].profile.fullName").value("Mongo Test Teacher"))
+                .andExpect(jsonPath("$.teachers[0].profile.subjects[0]").value("Java"))
+                .andExpect(jsonPath("$.teachers[0].temporaryCipher").doesNotExist())
+                .andExpect(jsonPath("$.teachers[0].temporaryPassword").doesNotExist());
+        mvc.perform(get("/api/admin/teachers/" + id).header("Authorization", admin))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/admin/teachers").header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/teachers/" + teacherId).header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/teachers/" + teacherId).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.credentialId").value(teacherId))
+                .andExpect(jsonPath("$.temporaryPassword").value(teacherPassword))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"));
         String teacherChange = change.replace(password, teacherPassword);
         mvc.perform(post("/api/teacher/change-password").header("Authorization", "Bearer " + teacherToken)
                 .contentType(MediaType.APPLICATION_JSON).content(teacherChange)).andExpect(status().isOk());
+        assertNull(accounts.findById(teacherId).orElseThrow().temporaryCipher());
+        mvc.perform(get("/api/admin/teachers/" + teacherId).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.temporaryPassword").value(""));
         mvc.perform(get("/api/teacher/me").header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/student/me").header("Authorization", "Bearer " + teacherToken))

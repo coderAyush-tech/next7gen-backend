@@ -83,7 +83,7 @@ public class PortalAccountController {
             String id = ("STUDENT".equals(type) ? "STU-" : "TCH-") + randomValue(16);
             try {
                 accounts.insert(new PortalAccount(id, type, hash, profile,
-                        type.equals("STUDENT") ? access.seal(id, password) : null, null));
+                        access.seal(id, password), null));
             } catch (DuplicateKeyException ignored) {
                 continue;
             }

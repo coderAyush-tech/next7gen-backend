@@ -73,31 +73,36 @@ public class PortalPasswords {
         return ResponseEntity.status(403).body(Map.of("message", "Access denied. Sign in again."));
     }
 
-    @GetMapping("/admin/students")
-    public ResponseEntity<?> students(@RequestHeader(value="Authorization", required=false) String header,
+    @GetMapping("/admin/{directory:students|teachers}")
+    public ResponseEntity<?> directory(@PathVariable String directory,
+                                      @RequestHeader(value="Authorization", required=false) String header,
                                       @RequestParam(defaultValue="0") int page,
                                       @RequestParam(defaultValue="") String search) {
         if (tokens.subjectFor(header, "ADMIN") == null) return denied();
         if (page < 0 || page > 100000 || search.length() > 80) return ResponseEntity.badRequest().build();
-        Criteria match = where("accountType").is("STUDENT");
+        boolean teachers = directory.equals("teachers");
+        Criteria match = where("accountType").is(teachers ? "TEACHER" : "STUDENT");
         if (!search.isBlank()) {
             String term = java.util.regex.Pattern.quote(search.trim());
             match.orOperator(where("profile.fullName").regex(term, "i"), where("_id").regex(term, "i"));
         }
         Query q = query(match).with(Sort.by("profile.fullName", "_id")).skip(page * 20L).limit(21);
-        q.fields().include("_id", "profile.fullName", "profile.course", "profile.batch");
+        q.fields().include("_id", "profile.fullName");
+        if (teachers) q.fields().include("profile.subjects");
+        else q.fields().include("profile.course", "profile.batch");
         var rows = mongo.find(q, PortalAccount.class);
-        var students = rows.stream().limit(20).map(a -> Map.of("id", a.id(), "profile", a.profile())).toList();
+        var summaries = rows.stream().limit(20).map(a -> Map.of("id", a.id(), "profile", a.profile())).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(Map.of("students", students, "hasMore", rows.size() > 20));
+                .body(Map.of(directory, summaries, "hasMore", rows.size() > 20));
     }
 
-    @GetMapping("/admin/students/{id}")
+    @GetMapping("/admin/{directory:students|teachers}/{id}")
     public ResponseEntity<?> credentials(@RequestHeader(value="Authorization", required=false) String header,
-                                         @PathVariable String id) {
+                                         @PathVariable String directory, @PathVariable String id) {
         if (tokens.subjectFor(header, "ADMIN") == null) return denied();
         var a = accounts.findById(id).orElse(null);
-        if (a == null || !"STUDENT".equals(a.accountType())) return ResponseEntity.notFound().build();
+        String role = directory.equals("teachers") ? "TEACHER" : "STUDENT";
+        if (a == null || !role.equals(a.accountType())) return ResponseEntity.notFound().build();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(Map.of("credentialId", id, "temporaryPassword", reveal(a)));
     }
