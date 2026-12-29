@@ -15,6 +15,24 @@ import static org.mockito.Mockito.verify;
 class EmailServiceTest {
 
     @Test
+    void sendsIndividualPortalLinksAndPasswordsWithoutAdminCopies() {
+        JavaMailSender sender = mock(JavaMailSender.class);
+        var mail = new EmailService(sender, "admin@example.com", "sender@example.com");
+        assertTrue(mail.sendPortalCredentials("learner@example.com", "STUDENT", "STU-example", "first-pass"));
+        assertTrue(mail.sendPortalCredentials("faculty@example.com", "TEACHER", "TCH-example", "second-pass"));
+        var messages = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(sender, times(2)).send(messages.capture());
+        var student = messages.getAllValues().get(0);
+        var teacher = messages.getAllValues().get(1);
+        assertEquals(java.util.List.of("learner@example.com"), java.util.List.of(student.getTo()));
+        assertEquals(java.util.List.of("faculty@example.com"), java.util.List.of(teacher.getTo()));
+        assertTrue(student.getText().contains("/#/student-login") && student.getText().contains("Student ID: STU-example")
+                && student.getText().contains("Temporary password: first-pass"));
+        assertTrue(teacher.getText().contains("/#/teacher-login") && teacher.getText().contains("Teacher ID: TCH-example")
+                && teacher.getText().contains("Temporary password: second-pass"));
+    }
+
+    @Test
     void preservesPartialDelivery() {
         assertEquals(new EmailService.NotificationResult(false, true),
                 GoogleMail.parseResult("{\"student\":false,\"admin\":true}"));

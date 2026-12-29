@@ -2,8 +2,11 @@
 
 All requests and responses use JSON over HTTPS. The existing admin login returns
 an admin bearer token. Send it as `Authorization: Bearer <admin-token>` when
-creating accounts. Account creation returns HTTP 201 with exactly
-`credentialId` and `temporaryPassword`, and `Cache-Control: no-store`. Use BCrypt for login verification. Never persist passwords in the browser.
+creating accounts. After insertion the server sends the login ID, temporary password
+and portal link only to the registered email. HTTP 201 returns credentialId,
+temporaryPassword and emailSent with Cache-Control set to no-store. A false
+emailSent means sending was not confirmed. Share the issued credentials securely
+without creating another account. Use BCrypt for login verification. Never persist passwords in the browser.
 New student accounts also have an authenticated, encrypted temporary credential until
 password change or reset. Set PORTAL_CREDENTIAL_KEY to a stable, independent secret
 before account creation. By default the application uses JWT_SECRET with a separate

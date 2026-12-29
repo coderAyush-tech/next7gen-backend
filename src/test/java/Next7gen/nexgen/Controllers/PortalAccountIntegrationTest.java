@@ -36,6 +36,7 @@ class PortalAccountIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired org.springframework.data.mongodb.core.convert.MappingMongoConverter converter;
     @MockitoBean PortalAccountRepository accounts;
+    @MockitoBean Next7gen.nexgen.Services.EmailService mail;
     @MockitoBean Next7gen.nexgen.Repositories.AdminRepository admins;
     private final Map<String, PortalAccount> stored = new ConcurrentHashMap<>();
     private String admin;
@@ -75,12 +76,34 @@ class PortalAccountIntegrationTest {
     }
 
     @Test
-    void createsUniqueCredentialsAndStoresOnlyPasswordHashes() throws Exception {
+    void emailsTheExactCredentialsToEachRegisteredAddress() throws Exception {
+        when(mail.sendPortalCredentials(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        for (String role : java.util.List.of("student", "teacher")) {
+            var result = create("/api/admin/" + role + "s", role.equals("student") ? STUDENT : TEACHER);
+            assertEquals(true, result.get("emailSent"));
+            org.mockito.Mockito.verify(mail).sendPortalCredentials(role + "@example.com", role.toUpperCase(java.util.Locale.ROOT),
+                    (String) result.get("credentialId"), (String) result.get("temporaryPassword"));
+        }
+        org.mockito.Mockito.verifyNoMoreInteractions(mail);
+    }
+
+    @Test
+    void keepsOneWorkingAccountWhenSendingFails() throws Exception {
+        when(mail.sendPortalCredentials(anyString(), anyString(), anyString(), anyString()))
+                .thenThrow(new IllegalStateException("offline"));
+        var result = create("/api/admin/teachers", TEACHER);
+        assertEquals(false, result.get("emailSent"));
+        assertEquals(1, stored.size());
+        login("/api/teacher/login", "teacherId", result);
+    }
+
+    @Test
+    void createsUniqueCredentialsAndProtectsPasswords() throws Exception {
         Map<String, Object> student = create("/api/admin/students", STUDENT);
         Map<String, Object> second = create("/api/admin/students", STUDENT);
         Map<String, Object> teacher = create("/api/admin/teachers", TEACHER);
-        assertEquals(2, student.size());
-        assertEquals(2, teacher.size());
+        assertEquals(3, student.size());
+        assertEquals(3, teacher.size());
         assertNotEquals(student.get("credentialId"), second.get("credentialId"));
         assertNotEquals(student.get("temporaryPassword"), second.get("temporaryPassword"));
         PortalAccount saved = stored.get(student.get("credentialId"));

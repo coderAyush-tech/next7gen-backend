@@ -16,6 +16,9 @@ function doPost(event) {
     }
   }
 
+  if (data.portal === 'Student' || data.portal === 'Teacher') {
+    return reply(send(data.student, 'Next7Gen ' + data.portal + ' login details', data.confirmation), true);
+  }
   const student = send(data.student, data.admin ? 'Application Received - Next7Gen Institute' : 'Next7Gen password reset code', data.confirmation);
   const admin = !data.admin || send(data.admin, 'New Admission Application - Next7Gen Institute', data.notification);
   return reply(student, admin);

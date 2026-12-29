@@ -20,6 +20,11 @@ final class GoogleMail {
 
     static NotificationResult send(String url, String secret, String student, String admin,
                                    String confirmation, String notification) {
+        return send(url, secret, student, admin, confirmation, notification, "");
+    }
+
+    static NotificationResult send(String url, String secret, String student, String admin,
+                                   String confirmation, String notification, String portal) {
         try {
             if (!url.matches("https://script[.]google[.]com/macros/s/[a-zA-Z0-9_-]+/exec")
                     || secret.length() < 32) {
@@ -27,7 +32,7 @@ final class GoogleMail {
                 return FAILED;
             }
             var payload = Map.of("secret", secret, "student", student, "admin", admin,
-                    "confirmation", confirmation, "notification", notification);
+                    "confirmation", confirmation, "notification", notification, "portal", portal);
             var request = HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")

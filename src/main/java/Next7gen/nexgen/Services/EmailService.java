@@ -42,6 +42,32 @@ public class EmailService {
         return new NotificationResult(studentDelivered, adminDelivered);
     }
 
+    public boolean sendPortalCredentials(String recipient, String type, String id, String password) {
+        String role = switch (type) {
+            case "STUDENT" -> "Student";
+            case "TEACHER" -> "Teacher";
+            default -> throw new IllegalArgumentException("Unknown portal");
+        };
+        String portal = role.toLowerCase(java.util.Locale.ROOT);
+        String message = """
+                Welcome to Next7Gen Institute!
+
+                Your %s account is ready. Sign in at
+                https://nexts7ge.netlify.app/#/%s-login
+
+                %s ID: %s
+                Temporary password: %s
+
+                After signing in, select Change password to set a private password.
+                Keep these details private. If you did not expect this email, contact the institute.
+                """.formatted(portal, portal, role, id, password);
+        if (!scriptUrl.isBlank()) {
+            return GoogleMail.send(scriptUrl.trim(), scriptSecret.trim(), recipient, "", message, "", role)
+                    .studentDelivered();
+        }
+        return !fromEmail.isBlank() && send("Next7Gen " + role + " login details", recipient, message);
+    }
+
     @org.springframework.scheduling.annotation.Async
     public void sendResetCode(String recipient, String code) {
         String message = "Your Next7Gen password reset code is " + code

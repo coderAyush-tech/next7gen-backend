@@ -3,6 +3,7 @@ package Next7gen.nexgen.Controllers;
 import Next7gen.nexgen.Models.PortalAccount;
 import Next7gen.nexgen.Repositories.PortalAccountRepository;
 import Next7gen.nexgen.Services.TokenService;
+import Next7gen.nexgen.Services.EmailService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -27,8 +28,11 @@ public class PortalAccountController {
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
     private final PortalPasswords access;
+    private final EmailService mail;
 
-    public PortalAccountController(PortalAccountRepository accounts, TokenService tokens, PasswordEncoder passwords, PortalPasswords access) {
+    public PortalAccountController(PortalAccountRepository accounts, TokenService tokens, PasswordEncoder passwords,
+                                   PortalPasswords access, EmailService mail) {
+        this.mail = mail;
         this.access = access;
         this.accounts = accounts;
         this.tokens = tokens;
@@ -80,11 +84,20 @@ public class PortalAccountController {
             try {
                 accounts.insert(new PortalAccount(id, type, hash, profile,
                         type.equals("STUDENT") ? access.seal(id, password) : null, null));
-                return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                        .body(Map.of("credentialId", id, "temporaryPassword", password));
             } catch (DuplicateKeyException ignored) {
-                // The MongoDB _id unique index resolves collisions even under concurrent requests.
+                continue;
             }
+            // An email failure must never cause a second insert or lose the issued credentials.
+            boolean sent;
+            try {
+                sent = mail.sendPortalCredentials((String) profile.get("email"), type, id, password);
+            } catch (RuntimeException failed) {
+                org.slf4j.LoggerFactory.getLogger(PortalAccountController.class)
+                        .warn("Portal credential email failed: {}", failed.getClass().getSimpleName());
+                sent = false;
+            }
+            return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                    .body(Map.of("credentialId", id, "temporaryPassword", password, "emailSent", sent));
         }
         throw new IllegalStateException("Could not allocate a unique account ID");
     }
