@@ -38,6 +38,59 @@ class PortalMongoIntegrationTest {
     @Autowired PortalAccountRepository accounts;
     @Autowired PasswordEncoder passwords;
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"student","teacher"})
+    void editAndDeleteAreAdminOnlyAndIsolatedByRole(String type) throws Exception {
+        String admin = "Bearer " + tokens.issue("admin", "ADMIN");
+        String path = "/api/admin/" + type + "s";
+        String other = type.equals("student") ? "teachers" : "students";
+        String data = """
+                {"fullName":"Before","email":"old@example.com","phone":"9876543210","course":"Java","subjects":"Java"}
+                """;
+        var created = mvc.perform(post(path).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(data)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(created, "$.credentialId");
+        String password = JsonPath.read(created, "$.temporaryPassword");
+        String item = path + "/" + id;
+        String session = "Bearer " + tokens.issue(id, type.toUpperCase(java.util.Locale.ROOT));
+        mvc.perform(get(item + "/profile").header("Authorization", session)).andExpect(status().isForbidden());
+        mvc.perform(get(item + "/profile").header("Authorization", admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.profile.fullName").value("Before"))
+                .andExpect(jsonPath("$.temporaryPassword").doesNotExist()).andExpect(jsonPath("$.passwordHash").doesNotExist());
+        String edited = data.replace("Before","After").replace("Java","Math");
+        mvc.perform(put(item).header("Authorization", session).contentType(MediaType.APPLICATION_JSON).content(edited))
+                .andExpect(status().isForbidden());
+        mvc.perform(put(item).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(edited.replace("old@example.com","invalid"))).andExpect(status().isBadRequest());
+        mvc.perform(delete(item).header("Authorization", session)).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/admin/" + other + "/" + id).header("Authorization", admin)).andExpect(status().isNotFound());
+        mvc.perform(put(item).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON).content(edited))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.temporaryRevoked").value(false));
+        mvc.perform(get("/api/" + type + "/me").header("Authorization",session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName").value("After"))
+                .andExpect(jsonPath(type.equals("student") ? "$.course" : "$.subjects").value("Math"));
+        assertTrue(passwords.matches(password, accounts.findById(id).orElseThrow().passwordHash()));
+        String forgot = new tools.jackson.databind.json.JsonMapper().writeValueAsString(java.util.Map.of("credentialId",id));
+        String endpoint = "/api/" + type + "/forgot-password";
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(forgot)).andExpect(status().isAccepted());
+        mvc.perform(put(item).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content(edited.replace("old@example.com","new@example.com"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.temporaryRevoked").value(true));
+        var updated = accounts.findById(id).orElseThrow();
+        assertFalse(passwords.matches(password, updated.passwordHash()));
+        assertNull(updated.temporaryCipher());
+        mvc.perform(get("/api/" + type + "/me").header("Authorization",session)).andExpect(status().isForbidden());
+        mvc.perform(post(endpoint).contentType(MediaType.APPLICATION_JSON).content(forgot)).andExpect(status().isAccepted());
+        org.mockito.Mockito.verify(mail).sendResetCode(org.mockito.ArgumentMatchers.eq("new@example.com"),
+                org.mockito.ArgumentMatchers.anyString());
+        String current = "Bearer " + tokens.issue(id, updated.accountType(), updated.revision());
+        mvc.perform(get("/api/" + type + "/me").header("Authorization",current)).andExpect(status().isOk());
+        mvc.perform(delete(item).header("Authorization",admin)).andExpect(status().isNoContent());
+        assertTrue(accounts.findById(id).isEmpty());
+        mvc.perform(get("/api/" + type + "/me").header("Authorization",current)).andExpect(status().isForbidden());
+        mvc.perform(delete(item).header("Authorization",admin)).andExpect(status().isNotFound());
+    }
+
     @Test
     void persistsHashedCredentialsAndAuthenticatesThroughRealMongo() throws Exception {
         String admin = "Bearer " + tokens.issue("admin", "ADMIN");

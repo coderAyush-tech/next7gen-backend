@@ -48,3 +48,11 @@ admin endpoints or the protected admissions list.
 Passwords generated here are temporary credentials, but no password change,
 reset, forced-rotation, or account lockout endpoint is implemented yet. Add
 those controls before relying on this flow for production user onboarding.
+
+### Admin account management
+
+Use an admin bearer token with either `/api/admin/students/{id}` or `/api/admin/teachers/{id}`.
+
+- Append `/profile` for GET to read the profile and temporary password status without revealing credentials.
+- PUT accepts the profile fields from account creation. Changing email invalidates sessions and reset codes. If `temporaryRevoked` is true, use Forgot password with the new email.
+- DELETE permanently removes the portal account and returns HTTP 204. It leaves separate admission records intact.

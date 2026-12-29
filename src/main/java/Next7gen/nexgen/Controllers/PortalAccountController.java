@@ -8,6 +8,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Update;
+import static org.springframework.data.mongodb.core.query.Criteria.where;
+import static org.springframework.data.mongodb.core.query.Query.query;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,9 +33,11 @@ public class PortalAccountController {
     private final String dummyHash;
     private final PortalPasswords access;
     private final EmailService mail;
+    private final MongoTemplate mongo;
 
     public PortalAccountController(PortalAccountRepository accounts, TokenService tokens, PasswordEncoder passwords,
-                                   PortalPasswords access, EmailService mail) {
+                                   PortalPasswords access, EmailService mail, MongoTemplate mongo) {
+        this.mongo = mongo;
         this.mail = mail;
         this.access = access;
         this.accounts = accounts;
@@ -52,27 +58,90 @@ public class PortalAccountController {
     @PostMapping("/admin/students")
     public ResponseEntity<?> createStudent(@RequestHeader(value = "Authorization", required = false) String authorization,
                                             @Valid @RequestBody StudentRequest request) {
+        return create(authorization, "STUDENT", studentProfile(request));
+    }
+
+    private Map<String, Object> studentProfile(StudentRequest request) {
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("fullName", request.fullName()); profile.put("email", request.email());
         profile.put("phone", request.phone()); profile.put("course", request.course());
         profile.put("batch", request.batch()); profile.put("enrollmentDate", request.enrollmentDate());
         profile.put("address", request.address()); profile.put("notes", request.notes());
-        return create(authorization, "STUDENT", profile);
+        return profile;
     }
 
     @PostMapping("/admin/teachers")
     public ResponseEntity<?> createTeacher(@RequestHeader(value = "Authorization", required = false) String authorization,
                                             @Valid @RequestBody TeacherRequest request) {
-        if (request.subjects() != null && !(request.subjects() instanceof String)
-                && !(request.subjects() instanceof java.util.List<?> list && list.stream().allMatch(String.class::isInstance))) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Subjects must be a string or a list of strings."));
-        }
+        if (!validSubjects(request)) return ResponseEntity.badRequest().body(Map.of("message", "Invalid subjects."));
+        return create(authorization, "TEACHER", teacherProfile(request));
+    }
+
+    private boolean validSubjects(TeacherRequest request) {
+        return request.subjects() == null || request.subjects() instanceof String
+                || request.subjects() instanceof java.util.List<?> list && list.stream().allMatch(String.class::isInstance);
+    }
+
+    private Map<String, Object> teacherProfile(TeacherRequest request) {
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("fullName", request.fullName()); profile.put("email", request.email());
         profile.put("phone", request.phone()); profile.put("subjects", request.subjects());
         profile.put("qualification", request.qualification()); profile.put("joiningDate", request.joiningDate());
         profile.put("address", request.address()); profile.put("notes", request.notes());
-        return create(authorization, "TEACHER", profile);
+        return profile;
+    }
+
+    @GetMapping("/admin/{directory:students|teachers}/{id}/profile")
+    public ResponseEntity<?> adminProfile(@RequestHeader(value="Authorization", required=false) String header,
+                                          @PathVariable String directory, @PathVariable String id) {
+        if (tokens.subjectFor(header, "ADMIN") == null) return forbidden();
+        var account = accounts.findById(id).orElse(null);
+        String role = directory.equals("teachers") ? "TEACHER" : "STUDENT";
+        if (account == null || !role.equals(account.accountType())) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("profile", account.profile(), "hasTemporaryPassword", account.temporaryCipher() != null));
+    }
+
+    @PutMapping("/admin/students/{id}")
+    public ResponseEntity<?> updateStudent(@RequestHeader(value="Authorization", required=false) String header,
+                                            @PathVariable String id, @Valid @RequestBody StudentRequest request) {
+        return update(header, id, "STUDENT", studentProfile(request));
+    }
+
+    @PutMapping("/admin/teachers/{id}")
+    public ResponseEntity<?> updateTeacher(@RequestHeader(value="Authorization", required=false) String header,
+                                            @PathVariable String id, @Valid @RequestBody TeacherRequest request) {
+        if (!validSubjects(request)) return ResponseEntity.badRequest().body(Map.of("message", "Invalid subjects."));
+        return update(header, id, "TEACHER", teacherProfile(request));
+    }
+
+    private ResponseEntity<?> update(String header, String id, String role, Map<String,Object> details) {
+        if (tokens.subjectFor(header, "ADMIN") == null) return forbidden();
+        var account = accounts.findById(id).orElse(null);
+        if (account == null || !role.equals(account.accountType())) return ResponseEntity.notFound().build();
+        var changes = new Update();
+        details.forEach((key, value) -> changes.set("profile." + key, value));
+        boolean emailChanged = !details.get("email").equals(account.profile().get("email"));
+        boolean revoked = emailChanged && account.temporaryCipher() != null;
+        if (emailChanged) {
+            changes.set("revision", java.util.UUID.randomUUID().toString())
+                    .unset("resetHash").unset("resetAttempts").unset("resetUntil").unset("resetSent");
+            if (revoked) changes.unset("temporaryCipher").set("passwordHash", passwords.encode(randomValue(32)));
+        }
+        var match = where("_id").is(id).and("accountType").is(role)
+                .and("passwordHash").is(account.passwordHash()).and("profile.email").is(account.profile().get("email"));
+        if (mongo.updateFirst(query(match), changes, PortalAccount.class).getMatchedCount() == 0)
+            return ResponseEntity.status(409).body(Map.of("message", "Account changed. Reopen the profile and try again."));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("temporaryRevoked", revoked));
+    }
+
+    @DeleteMapping("/admin/{directory:students|teachers}/{id}")
+    public ResponseEntity<?> deleteAccount(@RequestHeader(value="Authorization", required=false) String header,
+                                            @PathVariable String directory, @PathVariable String id) {
+        if (tokens.subjectFor(header, "ADMIN") == null) return forbidden();
+        String role = directory.equals("teachers") ? "TEACHER" : "STUDENT";
+        var removed = mongo.remove(query(where("_id").is(id).and("accountType").is(role)), PortalAccount.class);
+        return removed.getDeletedCount() == 1 ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 
     private ResponseEntity<?> create(String authorization, String type, Map<String, Object> profile) {
