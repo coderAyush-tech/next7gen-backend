@@ -37,6 +37,109 @@ class PortalMongoIntegrationTest {
     @Autowired TokenService tokens;
     @Autowired PortalAccountRepository accounts;
     @Autowired PasswordEncoder passwords;
+    private String send(String token, String body, int statusCode) throws Exception {
+        var response = mvc.perform(post("/api/classroom").header("Authorization",token)
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is(statusCode)).andReturn().getResponse();
+        return statusCode==201 ? JsonPath.read(response.getContentAsString(),"$.id") : "";
+    }
+
+    @Test
+    void classroomSharingDecisionsAndRevocation() throws Exception {
+        String path = "/api/classroom";
+        String admin = "Bearer " + tokens.issue("admin","ADMIN");
+        String group = "Group-" + java.util.UUID.randomUUID();
+        String[] ids = new String[4], auth = new String[4];
+        for (int i=0;i<4;i++) {
+            String role = i==0 ? "teacher" : "student";
+            String data = """
+                    {"fullName":"Person","email":"demo@example.com","phone":"9876543210","batch":"%s"}
+                    """.formatted(i==3 ? "Other" : group);
+            String result = mvc.perform(post("/api/admin/"+role+"s").header("Authorization",admin)
+                    .contentType(MediaType.APPLICATION_JSON).content(data)).andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            ids[i] = JsonPath.read(result,"$.credentialId");
+            auth[i] = "Bearer "+tokens.issue(ids[i],role.toUpperCase(java.util.Locale.ROOT));
+        }
+        String teacher = auth[0], student = auth[1];
+        String assign = """
+                {"fullName":"Teacher","email":"demo@example.com","phone":"9876543210","batches":"%s"}
+                """.formatted(group);
+        mvc.perform(get(path)).andExpect(status().isForbidden());
+        mvc.perform(get(path+"/batches").header("Authorization",teacher)).andExpect(status().isForbidden());
+        mvc.perform(get(path+"/batches").header("Authorization",admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$",org.hamcrest.Matchers.hasItem(group)));
+        mvc.perform(get(path).header("Authorization",teacher)).andExpect(jsonPath("$.students.length()").value(0));
+        String edit = "/api/admin/teachers/"+ids[0];
+        mvc.perform(put(edit).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON).content(assign))
+                .andExpect(status().isOk());
+        mvc.perform(get(path).header("Authorization",teacher)).andExpect(jsonPath("$.students.length()").value(2))
+                .andExpect(jsonPath("$.students[0].email").doesNotExist());
+        String file = """
+                {"kind":"result","batch":"%s","student":"%s","title":"Test","pdf":"JVBERi0xLjQK"}
+                """.formatted(group,ids[1]);
+        send(student,file,403);
+        send(teacher,file.replace(ids[1],ids[3]),403);
+        send(teacher,file.replace(ids[1],""),400);
+        send(teacher,file.replace("JVBERi0xLjQK","invalid"),400);
+        String url = path+"/"+send(teacher,file,201)+"/file";
+        mvc.perform(get(url).header("Authorization",student)).andExpect(status().isOk()).andExpect(jsonPath("$.pdf").exists());
+        mvc.perform(get(url).header("Authorization",auth[2])).andExpect(status().isNotFound());
+        mvc.perform(get(url).header("Authorization",auth[3])).andExpect(status().isNotFound());
+        mvc.perform(get(path).header("Authorization",auth[2])).andExpect(jsonPath("$.items.length()").value(0));
+        String notice = """
+                {"kind":"announcement","title":"Exam","batch":"%s"}
+                """.formatted(group);
+        send(teacher,notice,201);
+        send(student,notice,403);
+        send(teacher,notice.replace("announcement","recording\",\"link\":\"https://example.com/video"),201);
+        send(teacher,file.replace("result","material").replace(ids[1],""),201);
+        mvc.perform(get(path).header("Authorization",auth[2])).andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0]._id").exists());
+        mvc.perform(get(path).header("Authorization",auth[3])).andExpect(jsonPath("$.items.length()").value(0));
+        String task = send(teacher,file.replace(ids[1],"").replace("result","assignment\",\"date\":\"2030-01-01"),201);
+        String submission = file.replace("result","submission\",\"parent\":\""+task);
+        String sub = send(student,submission,201);
+        send(student,submission,409);
+        mvc.perform(put(path+"/"+sub).header("Authorization",teacher).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\":\"90/100\"}")).andExpect(status().isNoContent());
+        String leave = send(student,"""
+                {"kind":"leave","title":"Travel","date":"2030-01-01","end":"2030-01-02","batch":"%s"}
+                """.formatted(group),201);
+        int expected = 403;
+        for (String who : new String[]{student,teacher,teacher}) {
+            var response = mvc.perform(put(path+"/"+leave).header("Authorization",who).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"title\":\"Approved\"}")).andReturn().getResponse();
+            assertEquals(expected,response.getStatus());
+            expected = expected==403 ? 204 : 409;
+        }
+        String mark = """
+                {"kind":"attendance","student":"%s","title":"Absent","date":"2030-01-01","batch":"%s"}
+                """.formatted(ids[1],group);
+        assertEquals(send(teacher,mark,201),send(teacher,mark.replace("Absent","Present"),201));
+        String meeting = """
+                {"kind":"meeting","batch":"%s","title":"Java","date":"2099-01-01T12:00:00Z","end":"2099-01-01T13:00:00Z","link":"https://meet.google.com/test"}
+                """.formatted(group);
+        send(teacher,meeting.replace("https","http"),400);
+        String event = path+"/"+send(teacher,meeting,201);
+        mvc.perform(put(event).header("Authorization",teacher).contentType(MediaType.APPLICATION_JSON)
+                .content(meeting.replace("Java","React"))).andExpect(status().isNoContent());
+        String snapshot = mvc.perform(get(path).header("Authorization",student)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].pdf").doesNotExist()).andReturn().getResponse().getContentAsString();
+        for (String word : java.util.List.of("React","Approved","90/100","Present")) assertTrue(snapshot.contains(word));
+        mvc.perform(delete(event).header("Authorization",student)).andExpect(status().isForbidden());
+        mvc.perform(delete(event).header("Authorization",teacher)).andExpect(status().isNoContent());
+        mvc.perform(put(edit).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(assign.replace(group,""))).andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization",teacher)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/admin/students/"+ids[1]).header("Authorization",admin)).andExpect(status().isNoContent());
+        mvc.perform(get(path).header("Authorization",student)).andExpect(status().isForbidden());
+        mvc.perform(put(edit).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(assign)).andExpect(status().isOk());
+        mvc.perform(get(url).header("Authorization",teacher)).andExpect(status().isNotFound());
+        for (String id: ids) accounts.deleteById(id);
+    }
+
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"student","teacher"})

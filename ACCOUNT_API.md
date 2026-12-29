@@ -56,3 +56,11 @@ Use an admin bearer token with either `/api/admin/students/{id}` or `/api/admin/
 - Append `/profile` for GET to read the profile and temporary password status without revealing credentials.
 - PUT accepts the profile fields from account creation. Changing email invalidates sessions and reset codes. If `temporaryRevoked` is true, use Forgot password with the new email.
 - DELETE permanently removes the portal account and returns HTTP 204. It leaves separate admission records intact.
+
+### Classroom
+
+Each student has one batch. Teacher profiles accept newline-separated batch names in `batches`. Use unique, case-sensitive names across courses and years. Reusing a batch gives its members access to the existing batch history. Admins can list student batches via GET `/api/classroom/batches`.
+
+Student and teacher bearer tokens use GET `/api/classroom` for the current roster and visible activity. POST creates an item. PUT `/api/classroom/{id}` updates meetings, leave decisions or grades. DELETE cancels a meeting owned by the teacher. GET `/api/classroom/{id}/file` returns a scoped base64 PDF. Files are stored in MongoDB with a 3 MiB decoded limit. Check storage usage before large rollouts. PDF signature validation does not scan for malware.
+
+Meetings use UTC instants. Daily attendance is one mark per student, batch and date. Removing a student also removes their private classroom items. Shared batch materials remain.

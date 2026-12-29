@@ -47,11 +47,11 @@ public class PortalAccountController {
     }
 
     public record StudentRequest(@NotBlank String fullName, @NotBlank @Email String email,
-                                 @NotBlank String phone, String course, String batch,
+                                 @NotBlank String phone, String course, @jakarta.validation.constraints.Size(max=160) @jakarta.validation.constraints.Pattern(regexp="[^\\r\\n]*") String batch,
                                  String enrollmentDate, String address, String notes) {}
     public record TeacherRequest(@NotBlank String fullName, @NotBlank @Email String email,
                                  @NotBlank String phone, Object subjects, String qualification,
-                                 String joiningDate, String address, String notes) {}
+                                 String joiningDate, String address, String notes, @jakarta.validation.constraints.Size(max=4000) String batches) {}
     public record StudentLogin(@NotBlank String studentId, @NotBlank String password) {}
     public record TeacherLogin(@NotBlank String teacherId, @NotBlank String password) {}
 
@@ -65,7 +65,7 @@ public class PortalAccountController {
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("fullName", request.fullName()); profile.put("email", request.email());
         profile.put("phone", request.phone()); profile.put("course", request.course());
-        profile.put("batch", request.batch()); profile.put("enrollmentDate", request.enrollmentDate());
+        profile.put("batch", request.batch() == null ? null : request.batch().strip()); profile.put("enrollmentDate", request.enrollmentDate());
         profile.put("address", request.address()); profile.put("notes", request.notes());
         return profile;
     }
@@ -86,6 +86,7 @@ public class PortalAccountController {
         Map<String, Object> profile = new LinkedHashMap<>();
         profile.put("fullName", request.fullName()); profile.put("email", request.email());
         profile.put("phone", request.phone()); profile.put("subjects", request.subjects());
+        profile.put("batches", request.batches() == null ? "" : request.batches().strip());
         profile.put("qualification", request.qualification()); profile.put("joiningDate", request.joiningDate());
         profile.put("address", request.address()); profile.put("notes", request.notes());
         return profile;
@@ -141,6 +142,9 @@ public class PortalAccountController {
         if (tokens.subjectFor(header, "ADMIN") == null) return forbidden();
         String role = directory.equals("teachers") ? "TEACHER" : "STUDENT";
         var removed = mongo.remove(query(where("_id").is(id).and("accountType").is(role)), PortalAccount.class);
+        if (removed.getDeletedCount() == 1 && role.equals("STUDENT")) {
+            mongo.remove(query(where("student").is(id)), ClassroomController.ITEMS);
+        }
         return removed.getDeletedCount() == 1 ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 

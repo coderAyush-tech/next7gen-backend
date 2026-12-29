@@ -88,7 +88,7 @@ public class PortalPasswords {
         }
         Query q = query(match).with(Sort.by("profile.fullName", "_id")).skip(page * 20L).limit(21);
         q.fields().include("_id", "profile.fullName");
-        if (teachers) q.fields().include("profile.subjects");
+        if (teachers) q.fields().include("profile.subjects", "profile.batches");
         else q.fields().include("profile.course", "profile.batch");
         var rows = mongo.find(q, PortalAccount.class);
         var summaries = rows.stream().limit(20).map(a -> Map.of("id", a.id(), "profile", a.profile())).toList();
