@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import Next7gen.nexgen.Models.FeePlan;
+import Next7gen.nexgen.Repositories.CourseRepository;
 import java.time.Instant;
 import java.util.Map;
 
@@ -26,6 +28,9 @@ public class AdmissionController {
     private AdmissionRepository admissionRepository;
 
     @Autowired
+    private CourseRepository courses;
+
+    @Autowired
     private EmailService emailService;
 
     @Autowired
@@ -34,8 +39,19 @@ public class AdmissionController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> submitAdmission(@Valid @RequestBody Admission admission) {
         try {
-            if (admission.getTimestamp() == null) {
-                admission.setTimestamp(Instant.now().toString());
+            String option = admission.getPayment();
+            if (!java.util.Set.of(FeePlan.FULL, FeePlan.MONTHLY, FeePlan.SCHOLARSHIP).contains(option)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Choose a valid payment plan."));
+            }
+            var matches = courses.findAllByName(admission.getCourse());
+            if (matches.size() != 1) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Please confirm the course with the institute."));
+            }
+            admission.setId(null);
+            admission.setTimestamp(Instant.now().toString());
+            admission.setFeePlan(FeePlan.calculate(matches.getFirst().getPrice(), option));
+            if (admission.getFeePlan() == null && !FeePlan.SCHOLARSHIP.equals(option)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Course fee unavailable. Please contact the institute."));
             }
 
             Admission saved = admissionRepository.save(admission);
@@ -44,7 +60,9 @@ public class AdmissionController {
             if (!notification.allDelivered()) {
                 return ResponseEntity.accepted().body(Map.of(
                         "success", true,
-                        "message", "Application saved. If confirmation email does not arrive, please contact the institute.",
+                        "message", notification.studentDelivered()
+                                ? "Application saved. Confirmation email sent. The institute notification failed."
+                                : "Application saved, but confirmation email could not be sent. Please contact the institute.",
                         "id", saved.getId(),
                         "studentEmailSent", notification.studentDelivered(),
                         "adminEmailSent", notification.adminDelivered()

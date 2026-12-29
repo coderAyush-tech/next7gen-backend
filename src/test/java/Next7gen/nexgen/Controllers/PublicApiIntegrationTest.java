@@ -59,8 +59,11 @@ class PublicApiIntegrationTest {
 
     @Test
     void admissionSavesAndReturnsJsonSuccessResponse() throws Exception {
+        when(courseRepository.findAllByName("Java Full Stack")).thenReturn(List.of(
+                new Course("Java Full Stack", "₹10,000", "", "", "")));
         when(admissionRepository.save(any(Admission.class))).thenAnswer(invocation -> {
             Admission saved = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(List.of(950000L), saved.getFeePlan().paymentsPaise());
             saved.setId("admission-1");
             return saved;
         });
@@ -79,6 +82,30 @@ class PublicApiIntegrationTest {
                 .andExpect(jsonPath("$.id").value("admission-1"))
                 .andExpect(jsonPath("$.studentEmailSent").value(true))
                 .andExpect(jsonPath("$.adminEmailSent").value(true));
+    }
+
+    @Test
+    void rejectsThreeMonths() throws Exception {
+        mockMvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content("""
+                {"name":"Asha","email":"asha@example.com","phone":"9876543210","course":"Java","payment":"Installments (3 Months)"}
+                """)).andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(admissionRepository, emailService);
+    }
+
+    @Test
+    void savesMonthlyFeeBeforePartialMailFailure() throws Exception {
+        when(courseRepository.findAllByName("Java")).thenReturn(List.of(new Course("Java", "10000", "", "", "")));
+        when(admissionRepository.save(any(Admission.class))).thenAnswer(invocation -> {
+            Admission saved = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(List.of(500000L, 500000L), saved.getFeePlan().paymentsPaise());
+            saved.setId("test-2");
+            return saved;
+        });
+        when(emailService.sendAdmissionNotifications(any())).thenReturn(new EmailService.NotificationResult(false, true));
+        mockMvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content("""
+                {"name":"Asha","email":"asha@example.com","phone":"9876543210","course":"Java","payment":"Installments (2 Months)"}
+                """)).andExpect(status().isAccepted()).andExpect(jsonPath("$.studentEmailSent").value(false))
+                .andExpect(jsonPath("$.adminEmailSent").value(true)).andExpect(jsonPath("$.success").value(true));
     }
 
     @Test

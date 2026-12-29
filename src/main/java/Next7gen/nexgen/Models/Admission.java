@@ -22,7 +22,12 @@ public class Admission {
     private String phone;
     @NotBlank(message = "Course is required")
     private String course;
+    @NotBlank(message = "Choose a payment option")
     private String payment;
+    private FeePlan feePlan;
+
+    public FeePlan getFeePlan() { return feePlan; }
+    public void setFeePlan(FeePlan feePlan) { this.feePlan = feePlan; }
     private String message;
     private String timestamp;
 

@@ -15,6 +15,10 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final String adminEmail;
     private final String fromEmail;
+    @Value("${MAIL_SCRIPT_URL:}")
+    private String scriptUrl = "";
+    @Value("${MAIL_SCRIPT_SECRET:}")
+    private String scriptSecret = "";
 
     public EmailService(JavaMailSender mailSender,
                         @Value("${admin.email}") String adminEmail,
@@ -25,6 +29,14 @@ public class EmailService {
     }
 
     public NotificationResult sendAdmissionNotifications(Admission admission) {
+        if (!scriptUrl.isBlank()) {
+            return GoogleMail.send(scriptUrl.trim(), scriptSecret.trim(), admission.getEmail(), adminEmail,
+                    buildStudentEmail(admission), buildAdminEmail(admission));
+        }
+        if (fromEmail.isBlank()) {
+            log.warn("No admission mail transport configured");
+            return new NotificationResult(false, false);
+        }
         boolean studentDelivered = send("Application Received - Next7Gen Institute", admission.getEmail(), buildStudentEmail(admission));
         boolean adminDelivered = send("New Admission Application: " + admission.getName(), adminEmail, buildAdminEmail(admission));
         return new NotificationResult(studentDelivered, adminDelivered);
@@ -38,12 +50,17 @@ public class EmailService {
             message.setSubject(subject);
             message.setText(body);
             mailSender.send(message);
-            log.info("Admission notification sent to {}", recipient);
+            log.info("Admission notification accepted by SMTP");
             return true;
         } catch (Exception exception) {
-            log.error("Unable to send admission notification to {}", recipient, exception);
+            log.error("SMTP notification failed: {}", exception.getClass().getSimpleName());
             return false;
         }
+    }
+
+    private String paymentDetails(Admission admission) {
+        return admission.getFeePlan() == null ? valueOrNotProvided(admission.getPayment())
+                : admission.getPayment() + " | " + admission.getFeePlan().summary();
     }
 
     private String buildStudentEmail(Admission admission) {
@@ -65,7 +82,7 @@ public class EmailService {
                 Best regards,
                 Next7Gen Institute Team
                 """, admission.getName(), admission.getName(), admission.getEmail(), admission.getPhone(),
-                admission.getCourse(), valueOrNotProvided(admission.getPayment()), admission.getTimestamp());
+                admission.getCourse(), paymentDetails(admission), admission.getTimestamp());
     }
 
     private String buildAdminEmail(Admission admission) {
@@ -80,7 +97,7 @@ public class EmailService {
                 Message: %s
                 Submitted: %s
                 """, admission.getName(), admission.getEmail(), admission.getPhone(), admission.getCourse(),
-                valueOrNotProvided(admission.getPayment()), valueOrNotProvided(admission.getMessage()), admission.getTimestamp());
+                paymentDetails(admission), valueOrNotProvided(admission.getMessage()), admission.getTimestamp());
     }
 
     private String valueOrNotProvided(String value) {

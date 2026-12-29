@@ -15,6 +15,12 @@ import static org.mockito.Mockito.verify;
 class EmailServiceTest {
 
     @Test
+    void preservesPartialDelivery() {
+        assertEquals(new EmailService.NotificationResult(false, true),
+                GoogleMail.parseResult("{\"student\":false,\"admin\":true}"));
+    }
+
+    @Test
     void sendsConfirmationToStudentAndNotificationToAdmin() {
         JavaMailSender mailSender = mock(JavaMailSender.class);
         EmailService emailService = new EmailService(mailSender, "ayushcoder69@gmail.com", "sender@gmail.com");

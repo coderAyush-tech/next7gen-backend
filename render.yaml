@@ -10,9 +10,9 @@ services:
         value: "21"
       - key: MONGODB_URI
         sync: false
-      - key: GMAIL_USERNAME
+      - key: MAIL_SCRIPT_URL
         sync: false
-      - key: GMAIL_APP_PASSWORD
+      - key: MAIL_SCRIPT_SECRET
         sync: false
       - key: ADMIN_EMAIL
         value: ayushcoder69@gmail.com

@@ -13,6 +13,9 @@ public class Course {
     private String features;
     private String description;
 
+    public FeePlan getOneTimePlan() { return FeePlan.calculate(price, FeePlan.FULL); }
+    public FeePlan getMonthlyPlan() { return FeePlan.calculate(price, FeePlan.MONTHLY); }
+
     // Constructors
     public Course() {}
 
