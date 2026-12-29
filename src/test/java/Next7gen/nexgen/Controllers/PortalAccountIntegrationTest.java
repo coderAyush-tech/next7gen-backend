@@ -36,6 +36,7 @@ class PortalAccountIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired org.springframework.data.mongodb.core.convert.MappingMongoConverter converter;
     @MockitoBean PortalAccountRepository accounts;
+    @MockitoBean Next7gen.nexgen.Repositories.AdminRepository admins;
     private final Map<String, PortalAccount> stored = new ConcurrentHashMap<>();
     private String admin;
 

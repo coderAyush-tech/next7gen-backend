@@ -40,7 +40,7 @@ public class AdmissionController {
     public ResponseEntity<?> submitAdmission(@Valid @RequestBody Admission admission) {
         try {
             String option = admission.getPayment();
-            if (!java.util.Set.of(FeePlan.FULL, FeePlan.MONTHLY, FeePlan.SCHOLARSHIP).contains(option)) {
+            if (!java.util.Set.of(FeePlan.FULL, FeePlan.MONTHLY).contains(option)) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Choose a valid payment plan."));
             }
             var matches = courses.findAllByName(admission.getCourse());
@@ -50,7 +50,7 @@ public class AdmissionController {
             admission.setId(null);
             admission.setTimestamp(Instant.now().toString());
             admission.setFeePlan(FeePlan.calculate(matches.getFirst().getPrice(), option));
-            if (admission.getFeePlan() == null && !FeePlan.SCHOLARSHIP.equals(option)) {
+            if (admission.getFeePlan() == null) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Course fee unavailable. Please contact the institute."));
             }
 

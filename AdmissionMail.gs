@@ -16,7 +16,7 @@ function doPost(event) {
     }
   }
 
-  const student = send(data.student, 'Application Received - Next7Gen Institute', data.confirmation);
-  const admin = send(data.admin, 'New Admission Application - Next7Gen Institute', data.notification);
+  const student = send(data.student, data.admin ? 'Application Received - Next7Gen Institute' : 'Next7Gen password reset code', data.confirmation);
+  const admin = !data.admin || send(data.admin, 'New Admission Application - Next7Gen Institute', data.notification);
   return reply(student, admin);
 }

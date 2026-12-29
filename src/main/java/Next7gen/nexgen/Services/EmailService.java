@@ -42,6 +42,18 @@ public class EmailService {
         return new NotificationResult(studentDelivered, adminDelivered);
     }
 
+    @org.springframework.scheduling.annotation.Async
+    public void sendResetCode(String recipient, String code) {
+        String message = "Your Next7Gen password reset code is " + code
+                + ". It expires in 10 minutes. Never share it. If you did not request a reset, ignore this email.";
+        if (!scriptUrl.isBlank()) {
+            if (!GoogleMail.send(scriptUrl.trim(), scriptSecret.trim(), recipient, "", message, "").studentDelivered())
+                log.warn("Password reset email could not be sent");
+            return;
+        }
+        if (!fromEmail.isBlank()) send("Next7Gen password reset code", recipient, message);
+    }
+
     private boolean send(String subject, String recipient, String body) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();

@@ -23,7 +23,7 @@ class FeePlanTest {
     @Test
     void rejectsInvalidPricesAndDoesNotPriceScholarships() {
         assertNull(FeePlan.calculate("1,2,3", FeePlan.FULL));
-        assertNull(FeePlan.calculate("1000", FeePlan.SCHOLARSHIP));
+        assertNull(FeePlan.calculate("1000", "Scholarship"));
         assertNull(FeePlan.calculate("1000", "Installments (3 Months)"));
     }
 }

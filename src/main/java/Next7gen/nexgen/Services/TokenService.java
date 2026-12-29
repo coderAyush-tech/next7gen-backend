@@ -26,11 +26,24 @@ public class TokenService {
     }
 
     public String issue(String subject, String accountType) {
+        return issue(subject, accountType, null);
+    }
+
+    public String issue(String subject, String accountType, String revision) {
         if (secret == null || secret.isBlank()) throw new IllegalStateException("JWT secret is not configured");
         long now = System.currentTimeMillis();
         return Jwts.builder().setSubject(subject).claim("accountType", accountType)
-                .setIssuedAt(new Date(now)).setExpiration(new Date(now + expiration))
+                .setId(revision).setIssuedAt(new Date(now)).setExpiration(new Date(now + expiration))
                 .signWith(SignatureAlgorithm.HS256, secret).compact();
+    }
+
+    public boolean matchesRevision(String header, String revision) {
+        try {
+            var claims = Jwts.parser().setSigningKey(secret).parseClaimsJws(header.substring(7)).getBody();
+            return java.util.Objects.equals(revision, claims.getId());
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     public String subjectFor(String header, String expectedType) {

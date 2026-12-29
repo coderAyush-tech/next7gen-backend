@@ -3,9 +3,23 @@
 All requests and responses use JSON over HTTPS. The existing admin login returns
 an admin bearer token. Send it as `Authorization: Bearer <admin-token>` when
 creating accounts. Account creation returns HTTP 201 with exactly
-`credentialId` and `temporaryPassword`, and `Cache-Control: no-store`. Show the
-temporary password once to the administrator through a secure channel; do not
-log or persist it in the frontend. The backend stores only a BCrypt hash.
+`credentialId` and `temporaryPassword`, and `Cache-Control: no-store`. Use BCrypt for login verification. Never persist passwords in the browser.
+New student accounts also have an authenticated, encrypted temporary credential until
+password change or reset. Set PORTAL_CREDENTIAL_KEY to a stable, independent secret
+before account creation. By default the application uses JWT_SECRET with a separate
+derivation salt. Key changes require affected students to use email recovery.
+Teacher credentials and legacy student passwords cannot be retrieved.
+
+* GET /api/admin/students?search=&page=0 returns 20 student summaries and hasMore.
+* GET /api/admin/students/{id} returns credentialId and temporaryPassword to admins only.
+  An empty password means recovery is required if the student has forgotten it.
+* POST /api/{student|teacher}/change-password takes a portal bearer token,
+  currentPassword and newPassword (10 characters minimum, 72 UTF-8 bytes maximum).
+* POST /api/{student|teacher}/forgot-password takes credentialId. A registered
+  address receives an eight-digit code valid for ten minutes with five attempts.
+  Requests for the same account are limited to one per minute.
+* POST /api/{student|teacher}/reset-password takes credentialId, code and newPassword.
+  Successful password updates invalidate old sessions and temporary credentials.
 
 * `POST /api/admin/students`: `fullName`, `email`, `phone`, `course`, `batch`,
   `enrollmentDate`, `address`, `notes`.

@@ -7,12 +7,11 @@ import java.util.regex.Pattern;
 public record FeePlan(long feePaise, long discountPaise, List<Long> paymentsPaise) {
     public static final String FULL = "One Time Payment";
     public static final String MONTHLY = "Installments (2 Months)";
-    public static final String SCHOLARSHIP = "Scholarship";
     private static final Pattern PRICE = Pattern.compile(
             "(?i)^(?:₹|INR|Rs\\.?)?\\s*([0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(\\.[0-9]{1,2})?\\s*(?:/-)?$");
 
     public static FeePlan calculate(String price, String option) {
-        if (price == null || SCHOLARSHIP.equals(option)) return null;
+        if (price == null) return null;
         var match = PRICE.matcher(price.trim());
         if (!match.matches()) return null;
         var amount = new BigDecimal(match.group(1).replace(",", "") +

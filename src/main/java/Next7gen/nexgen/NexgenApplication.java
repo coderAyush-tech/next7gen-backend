@@ -3,6 +3,7 @@ package Next7gen.nexgen;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
+@org.springframework.scheduling.annotation.EnableAsync
 @SpringBootApplication  // Remove the exclude
 public class NexgenApplication {
 	public static void main(String[] args) {

@@ -31,6 +31,8 @@ class PortalMongoIntegrationTest {
         registry.add("spring.mongodb.uri", () -> System.getenv("PORTAL_MONGO_TEST_URI"));
     }
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    Next7gen.nexgen.Services.EmailService mail;
     @Autowired MockMvc mvc;
     @Autowired TokenService tokens;
     @Autowired PortalAccountRepository accounts;
@@ -60,6 +62,34 @@ class PortalMongoIntegrationTest {
         mvc.perform(get("/api/teacher/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
 
+        mvc.perform(get("/api/admin/students").header("Authorization", admin).param("search", "Mongo Test"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.students[0].profile.fullName").value("Mongo Test Student"))
+                .andExpect(jsonPath("$.students[0].temporaryPassword").doesNotExist());
+        mvc.perform(get("/api/admin/students/" + id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/students/" + id).header("Authorization", admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.temporaryPassword").value(password));
+        String change = "{\"currentPassword\":\"" + password + "\",\"newPassword\":\"different-pass-1\"}";
+        mvc.perform(post("/api/student/change-password").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(change)).andExpect(status().isOk());
+        mvc.perform(get("/api/student/me").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/students/" + id).header("Authorization", admin))
+                .andExpect(jsonPath("$.temporaryPassword").value(""));
+        mvc.perform(post("/api/student/login").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        String forgot = "{\"credentialId\":\"" + id + "\"}";
+        for (int i=0; i<2; i++) mvc.perform(post("/api/student/forgot-password").contentType(MediaType.APPLICATION_JSON)
+                .content(forgot)).andExpect(status().isAccepted());
+        var code = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(mail).sendResetCode(org.mockito.ArgumentMatchers.eq("student@example.com"), code.capture());
+        String reset = "{\"credentialId\":\"" + id + "\",\"code\":\"" + code.getValue() + "\",\"newPassword\":\"after-reset-123\"}";
+        mvc.perform(post("/api/student/reset-password").contentType(MediaType.APPLICATION_JSON).content(reset))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/student/reset-password").contentType(MediaType.APPLICATION_JSON).content(reset))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/student/login").contentType(MediaType.APPLICATION_JSON).content(body.replace(password,"after-reset-123")))
+                .andExpect(status().isOk());
+
         String teacher = "{\"fullName\":\"Mongo Test Teacher\",\"email\":\"teacher@example.com\",\"phone\":\"1234567890\",\"subjects\":[\"Java\",\"Math\"]}";
         MvcResult teacherCreated = mvc.perform(post("/api/admin/teachers").header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON).content(teacher))
@@ -74,6 +104,13 @@ class PortalMongoIntegrationTest {
         mvc.perform(get("/api/teacher/me").header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.teacherId").value(teacherId))
                 .andExpect(jsonPath("$.subjects[1]").value("Math"));
+        mvc.perform(get("/api/admin/students/" + teacherId).header("Authorization", admin))
+                .andExpect(status().isNotFound());
+        String teacherChange = change.replace(password, teacherPassword);
+        mvc.perform(post("/api/teacher/change-password").header("Authorization", "Bearer " + teacherToken)
+                .contentType(MediaType.APPLICATION_JSON).content(teacherChange)).andExpect(status().isOk());
+        mvc.perform(get("/api/teacher/me").header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/student/me").header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isForbidden());
     }

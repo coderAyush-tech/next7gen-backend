@@ -85,6 +85,14 @@ class PublicApiIntegrationTest {
     }
 
     @Test
+    void rejectsScholarship() throws Exception {
+        mockMvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content("""
+                {"name":"Asha","email":"asha@example.com","phone":"9876543210","course":"Java","payment":"Scholarship"}
+                """)).andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(admissionRepository, emailService);
+    }
+
+    @Test
     void rejectsThreeMonths() throws Exception {
         mockMvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content("""
                 {"name":"Asha","email":"asha@example.com","phone":"9876543210","course":"Java","payment":"Installments (3 Months)"}

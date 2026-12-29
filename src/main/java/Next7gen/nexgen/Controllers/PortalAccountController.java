@@ -26,8 +26,10 @@ public class PortalAccountController {
     private final PasswordEncoder passwords;
     private final SecureRandom random = new SecureRandom();
     private final String dummyHash;
+    private final PortalPasswords access;
 
-    public PortalAccountController(PortalAccountRepository accounts, TokenService tokens, PasswordEncoder passwords) {
+    public PortalAccountController(PortalAccountRepository accounts, TokenService tokens, PasswordEncoder passwords, PortalPasswords access) {
+        this.access = access;
         this.accounts = accounts;
         this.tokens = tokens;
         this.passwords = passwords;
@@ -76,7 +78,8 @@ public class PortalAccountController {
         for (int attempt = 0; attempt < 5; attempt++) {
             String id = ("STUDENT".equals(type) ? "STU-" : "TCH-") + randomValue(16);
             try {
-                accounts.insert(new PortalAccount(id, type, hash, profile));
+                accounts.insert(new PortalAccount(id, type, hash, profile,
+                        type.equals("STUDENT") ? access.seal(id, password) : null, null));
                 return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                         .body(Map.of("credentialId", id, "temporaryPassword", password));
             } catch (DuplicateKeyException ignored) {
@@ -98,12 +101,13 @@ public class PortalAccountController {
 
     private ResponseEntity<?> login(String id, String password, String type) {
         PortalAccount account = accounts.findById(id).orElse(null);
-        boolean valid = passwords.matches(password, account == null ? dummyHash : account.passwordHash());
+        boolean valid = password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 72
+                && passwords.matches(password, account == null ? dummyHash : account.passwordHash());
         if (account == null || !type.equals(account.accountType()) || !valid) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Invalid credentials"));
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(Map.of("token", tokens.issue(account.id(), type), "tokenType", "Bearer"));
+                .body(Map.of("token", tokens.issue(account.id(), type, account.revision()), "tokenType", "Bearer"));
     }
 
     @GetMapping("/student/me")
@@ -120,7 +124,8 @@ public class PortalAccountController {
         String id = tokens.subjectFor(authorization, type);
         if (id == null) return forbidden();
         PortalAccount account = accounts.findById(id).orElse(null);
-        if (account == null || !type.equals(account.accountType())) return forbidden();
+        if (account == null || !type.equals(account.accountType())
+                || !tokens.matchesRevision(authorization, account.revision())) return forbidden();
         Map<String, Object> result = new LinkedHashMap<>(account.profile());
         result.put(idField, account.id());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
