@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Opt-in test: run only against a newly started, isolated local MongoDB. */
 @EnabledIfEnvironmentVariable(named = "PORTAL_MONGO_TEST_URI", matches = "mongodb://127\\.0\\.0\\.1:[0-9]+/portal_test")
-@SpringBootTest(properties = {"jwt.secret=dGVzdC1qd3Qtc2VjcmV0LXN1ZmZpY2llbnRseS1sb25n", "admin.master.username=admin", "spring.mongodb.database=portal_test"})
+@SpringBootTest(properties = {"jwt.secret=dGVzdC1qd3Qtc2VjcmV0LXN1ZmZpY2llbnRseS1sb25n", "admin.master.username=admin", "spring.mongodb.database=portal_test","CLASSROOM_INDEXES=true"})
 @AutoConfigureMockMvc
 class PortalMongoIntegrationTest {
     @DynamicPropertySource
@@ -34,6 +34,16 @@ class PortalMongoIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     Next7gen.nexgen.Services.EmailService mail;
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.data.mongodb.core.MongoTemplate db;
+
+    @Test
+    void readinessAndIndexes() throws Exception {
+        mvc.perform(get("/api/ready").header("Origin","https://nexts7ge.netlify.app"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ready").value(true))
+                .andExpect(header().string("Cache-Control","no-store"));
+        org.awaitility.Awaitility.await().until(() -> db.indexOps("classroom_items").getIndexInfo().size() >= 3);
+        assertTrue(db.indexOps(PortalAccount.class).getIndexInfo().size() >= 3);
+    }
     @Autowired TokenService tokens;
     @Autowired PortalAccountRepository accounts;
     @Autowired PasswordEncoder passwords;

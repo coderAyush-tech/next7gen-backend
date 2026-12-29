@@ -34,6 +34,23 @@ class PublicApiIntegrationTest {
     @MockitoBean
     private CourseRepository courseRepository;
 
+    @Autowired
+    private Next7gen.nexgen.Services.CourseCatalog catalog;
+
+    @org.junit.jupiter.api.BeforeEach
+    void resetCache() { catalog.invalidate(); }
+
+    @Test
+    void catalogSharesReadsUntilInvalidated() throws Exception {
+        when(courseRepository.findAll()).thenReturn(List.of());
+        mockMvc.perform(get("/api/courses")).andExpect(status().isOk());
+        mockMvc.perform(get("/api/courses")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(courseRepository).findAll();
+        catalog.invalidate();
+        mockMvc.perform(get("/api/courses")).andExpect(status().isOk());
+        org.mockito.Mockito.verify(courseRepository, org.mockito.Mockito.times(2)).findAll();
+    }
+
     @MockitoBean
     private AdmissionRepository admissionRepository;
 

@@ -16,9 +16,12 @@ public class CourseController {
     @Autowired
     private CourseRepository courseRepository;
 
+    @Autowired
+    private Next7gen.nexgen.Services.CourseCatalog catalog;
+
     @GetMapping
     public ResponseEntity<List<Course>> getAllCourses() {
-        return ResponseEntity.ok(courseRepository.findAll());
+        return ResponseEntity.ok(catalog.all());
     }
 
     @GetMapping("/{id}")

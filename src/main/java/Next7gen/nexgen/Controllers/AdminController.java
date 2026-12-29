@@ -29,6 +29,9 @@ public class AdminController {
     @Autowired
     private CourseRepository courseRepository;
 
+    @Autowired
+    private Next7gen.nexgen.Services.CourseCatalog catalog;
+
     @Value("${admin.master.username}")
     private String masterUsername;
 
@@ -110,6 +113,7 @@ public class AdminController {
 
         try {
             Course saved = courseRepository.save(course);
+            catalog.invalidate();
             System.out.println("✅ Course saved successfully: " + saved.getName());
             return ResponseEntity.ok(Map.of(
                     "message", "Course added successfully",
@@ -136,6 +140,7 @@ public class AdminController {
             return ResponseEntity.status(404).body(Map.of("message", "Course not found", "success", false));
         }
         courseRepository.deleteById(id);
+        catalog.invalidate();
         return ResponseEntity.ok(Map.of("message", "Course deleted successfully", "success", true));
     }
 
@@ -153,6 +158,7 @@ public class AdminController {
         course.setId(id);
         try {
             Course updated = courseRepository.save(course);
+            catalog.invalidate();
             return ResponseEntity.ok(Map.of(
                     "message", "Course updated successfully",
                     "course", updated,
