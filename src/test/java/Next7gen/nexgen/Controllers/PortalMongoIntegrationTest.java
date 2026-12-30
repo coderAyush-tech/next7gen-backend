@@ -34,6 +34,65 @@ class PortalMongoIntegrationTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     Next7gen.nexgen.Services.EmailService mail;
     @Autowired MockMvc mvc;
+    @Test
+    void timedOfferControlsAdmissionAndCatalog() throws Exception {
+        var course = db.insert(new Next7gen.nexgen.Models.Course("Offer demo","₹10,000","2 months","",""));
+        var id = course.getId();
+        String admin = "Bearer " + tokens.issue("admin","ADMIN");
+        String path = "/api/admin/courses/"+id+"/offer";
+        String data = """
+                {"type":"PERCENT","units":2000,"startsAt":0,"endsAt":4102444800000}
+                """;
+        mvc.perform(get("/api/courses")).andExpect(status().isOk());
+        mvc.perform(put(path).header("Authorization","Bearer "+tokens.issue("student","STUDENT"))
+                .contentType(MediaType.APPLICATION_JSON).content(data)).andExpect(status().isForbidden());
+        for (String invalid : java.util.List.of(data.replace("2000","10001"),data.replace("4102444800000","1"),
+                data.replace("PERCENT","AMOUNT").replace("2000","1000001"))) {
+            mvc.perform(put(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                    .content(invalid)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(put(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(data)).andExpect(status().isOk());
+        mvc.perform(get("/api/courses")).andExpect(jsonPath("$[0].oneTimePlan.paymentsPaise[0]").value(760000));
+        mvc.perform(get("/api/courses/"+id)).andExpect(jsonPath("$.monthlyPlan.paymentsPaise[0]").value(400000))
+                .andExpect(jsonPath("$.price").value("₹10,000"));
+        String admission = """
+                {"name":"Demo","phone":"9876543210","email":"demo@example.com","course":"Offer demo",
+                 "payment":"One Time Payment","quotedFeePaise":800000}
+                """;
+        org.mockito.Mockito.when(mail.sendAdmissionNotifications(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new Next7gen.nexgen.Services.EmailService.NotificationResult(true,true));
+        mvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content(admission))
+                .andExpect(status().isOk());
+        var saved = db.findAll(Next7gen.nexgen.Models.Admission.class).getFirst();
+        assertEquals(java.util.List.of(760000L),saved.getFeePlan().paymentsPaise());
+        mvc.perform(delete(path)).andExpect(status().isForbidden());
+        mvc.perform(delete(path).header("Authorization",admin)).andExpect(status().isConflict());
+        mvc.perform(put(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content(data)).andExpect(status().isConflict());
+        String revision = db.findById(id,Next7gen.nexgen.Models.Course.class).getPricingRevision();
+        mvc.perform(put("/api/admin/courses/"+id).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"price\":\"20000\"}")).andExpect(status().isConflict());
+        String fixed = data.replace("PERCENT","AMOUNT").replace("2000","125050");
+        mvc.perform(put(path).param("revision",revision).header("Authorization",admin)
+                .contentType(MediaType.APPLICATION_JSON).content(fixed)).andExpect(status().isOk());
+        mvc.perform(get("/api/courses/"+id))
+                .andExpect(jsonPath("$.monthlyPlan.feePaise").value(874950))
+                .andExpect(jsonPath("$.oneTimePlan.paymentsPaise[0]").value(831202));
+        mvc.perform(delete(path).param("revision",revision).header("Authorization",admin)).andExpect(status().isConflict());
+        String updatedRevision = db.findById(id,Next7gen.nexgen.Models.Course.class).getPricingRevision();
+        assertNotEquals(revision,updatedRevision);
+        mvc.perform(delete(path).param("revision",updatedRevision).header("Authorization",admin)).andExpect(status().isOk());
+        mvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content(admission))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/api/courses/"+id)).andExpect(jsonPath("$.monthlyPlan.feePaise").value(1000000));
+        course.setOffer(new Next7gen.nexgen.Models.CourseOffer("AMOUNT",150000,100,200));
+        for (long time : new long[]{99,100,199,200}) {
+            var view = Next7gen.nexgen.Models.CourseView.of(course,time);
+            assertEquals(time>=100 && time<200 ? 850000L : 1000000L,view.monthlyPlan().feePaise());
+        }
+    }
+
     @Autowired org.springframework.data.mongodb.core.MongoTemplate db;
 
     @Test

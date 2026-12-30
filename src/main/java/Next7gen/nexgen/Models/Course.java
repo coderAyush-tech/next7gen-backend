@@ -13,8 +13,13 @@ public class Course {
     private String features;
     private String description;
 
-    public FeePlan getOneTimePlan() { return FeePlan.calculate(price, FeePlan.FULL); }
-    public FeePlan getMonthlyPlan() { return FeePlan.calculate(price, FeePlan.MONTHLY); }
+    private String pricingRevision;
+    public String getPricingRevision() { return pricingRevision; }
+    public void setPricingRevision(String revision) { this.pricingRevision = revision; }
+
+    private CourseOffer offer;
+    public CourseOffer getOffer() { return offer; }
+    public void setOffer(CourseOffer offer) { this.offer = offer; }
 
     // Constructors
     public Course() {}

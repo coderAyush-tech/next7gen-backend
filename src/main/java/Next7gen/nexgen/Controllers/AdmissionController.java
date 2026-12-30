@@ -48,8 +48,15 @@ public class AdmissionController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Please confirm the course with the institute."));
             }
             admission.setId(null);
-            admission.setTimestamp(Instant.now().toString());
-            admission.setFeePlan(FeePlan.calculate(matches.getFirst().getPrice(), option));
+            var now = Instant.now();
+            admission.setTimestamp(now.toString());
+            var view = Next7gen.nexgen.Models.CourseView.of(matches.getFirst(), now.toEpochMilli());
+            var plan = FeePlan.FULL.equals(option) ? view.oneTimePlan() : view.monthlyPlan();
+            if (plan != null && admission.getQuotedFeePaise() != null && admission.getQuotedFeePaise() != plan.feePaise()) {
+                return ResponseEntity.status(409).body(Map.of("success",false,
+                        "message","This course price changed. Review the updated fees before submitting again."));
+            }
+            admission.setFeePlan(plan);
             if (admission.getFeePlan() == null) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Course fee unavailable. Please contact the institute."));
             }

@@ -25,6 +25,10 @@ public class Admission {
     @NotBlank(message = "Choose a payment option")
     private String payment;
     private FeePlan feePlan;
+    @org.springframework.data.annotation.Transient
+    private Long quotedFeePaise;
+    public Long getQuotedFeePaise() { return quotedFeePaise; }
+    public void setQuotedFeePaise(Long quotedFeePaise) { this.quotedFeePaise = quotedFeePaise; }
 
     public FeePlan getFeePlan() { return feePlan; }
     public void setFeePlan(FeePlan feePlan) { this.feePlan = feePlan; }

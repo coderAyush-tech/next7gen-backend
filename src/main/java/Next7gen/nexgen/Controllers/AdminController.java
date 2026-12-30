@@ -4,6 +4,12 @@ package Next7gen.nexgen.Controllers;
 
 import Next7gen.nexgen.Models.Admin;
 import Next7gen.nexgen.Models.Course;
+import Next7gen.nexgen.Models.CourseOffer;
+import Next7gen.nexgen.Models.FeePlan;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Update;
+import static org.springframework.data.mongodb.core.query.Criteria.where;
+import static org.springframework.data.mongodb.core.query.Query.query;
 import Next7gen.nexgen.Repositories.AdminRepository;
 import Next7gen.nexgen.Repositories.CourseRepository;
 import Next7gen.nexgen.Services.TokenService;
@@ -112,6 +118,9 @@ public class AdminController {
         System.out.println("✅ Token validated successfully for user: " + username);
 
         try {
+            course.setId(null);
+            course.setOffer(null);
+            course.setPricingRevision(null);
             Course saved = courseRepository.save(course);
             catalog.invalidate();
             System.out.println("✅ Course saved successfully: " + saved.getName());
@@ -127,6 +136,55 @@ public class AdminController {
                     "success", false
             ));
         }
+    }
+
+    @Autowired
+    private MongoTemplate mongo;
+
+    private ResponseEntity<?> stalePricing() {
+        return ResponseEntity.status(409).body(Map.of("message","Course pricing changed. Refresh before editing the offer."));
+    }
+
+    private org.springframework.data.mongodb.core.query.Query pricingMatch(String id, String revision) {
+        return query(where("_id").is(id).and("pricingRevision").is(revision));
+    }
+
+    @PutMapping("/courses/{id}/offer")
+    public ResponseEntity<?> saveOffer(@PathVariable String id, @RequestBody CourseOffer requested,
+                                       @RequestParam(required=false) String revision,
+                                       @RequestHeader(value="Authorization",required=false) String header) {
+        if (validateAndGetUsername(header) == null) return ResponseEntity.status(403).build();
+        var course = courseRepository.findById(id).orElse(null);
+        if (course == null) return ResponseEntity.notFound().build();
+        if (!java.util.Objects.equals(revision,course.getPricingRevision())) return stalePricing();
+        long now = System.currentTimeMillis();
+        var offer = requested.startsAt() == 0
+                ? new CourseOffer(requested.type(),requested.units(),now,requested.endsAt()) : requested;
+        if (offer.endsAt() <= now) return ResponseEntity.badRequest().body(Map.of("message","Choose a future end time."));
+        var fee = FeePlan.calculate(course.getPrice(), FeePlan.MONTHLY);
+        if (fee == null) return ResponseEntity.badRequest().body(Map.of("message","Set a numeric INR price first."));
+        try {
+            offer.reducedFee(fee.feePaise());
+        } catch (IllegalArgumentException invalid) {
+            return ResponseEntity.badRequest().body(Map.of("message",invalid.getMessage()));
+        }
+        var change = new Update().set("offer",offer).set("pricingRevision",java.util.UUID.randomUUID().toString());
+        if (mongo.updateFirst(pricingMatch(id,revision),change,Course.class).getMatchedCount()!=1)
+            return stalePricing();
+        catalog.invalidate();
+        return ResponseEntity.ok(Map.of("message","Offer saved."));
+    }
+
+    @DeleteMapping("/courses/{id}/offer")
+    public ResponseEntity<?> removeOffer(@PathVariable String id,
+                                         @RequestParam(required=false) String revision,
+                                         @RequestHeader(value="Authorization",required=false) String header) {
+        if (validateAndGetUsername(header) == null) return ResponseEntity.status(403).build();
+        var change = new Update().unset("offer").set("pricingRevision",java.util.UUID.randomUUID().toString());
+        if (mongo.updateFirst(pricingMatch(id,revision),change,Course.class).getMatchedCount()!=1)
+            return stalePricing();
+        catalog.invalidate();
+        return ResponseEntity.ok(Map.of("message","Offer removed."));
     }
 
     @DeleteMapping("/courses/{id}")
@@ -152,12 +210,19 @@ public class AdminController {
         if (username == null) {
             return ResponseEntity.status(403).body(Map.of("message", "Forbidden", "success", false));
         }
-        if (!courseRepository.existsById(id)) {
-            return ResponseEntity.status(404).body(Map.of("message", "Course not found", "success", false));
-        }
-        course.setId(id);
+        var existing = courseRepository.findById(id).orElse(null);
+        if (existing==null) return ResponseEntity.notFound().build();
+        boolean priceChanged = !java.util.Objects.equals(existing.getPrice(),course.getPrice());
+        if (priceChanged && existing.getOffer()!=null && existing.getOffer().endsAt()>System.currentTimeMillis())
+            return ResponseEntity.status(409).body(Map.of("message","Remove the offer before changing the price."));
+        var change = new Update().set("name",course.getName()).set("price",course.getPrice())
+                .set("duration",course.getDuration()).set("features",course.getFeatures())
+                .set("description",course.getDescription());
+        if (priceChanged) change.unset("offer").set("pricingRevision",java.util.UUID.randomUUID().toString());
         try {
-            Course updated = courseRepository.save(course);
+            Course updated = mongo.findAndModify(pricingMatch(id,existing.getPricingRevision()),change,
+                    org.springframework.data.mongodb.core.FindAndModifyOptions.options().returnNew(true), Course.class);
+            if (updated==null) return stalePricing();
             catalog.invalidate();
             return ResponseEntity.ok(Map.of(
                     "message", "Course updated successfully",

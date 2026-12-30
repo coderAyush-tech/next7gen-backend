@@ -17,7 +17,10 @@ public record FeePlan(long feePaise, long discountPaise, List<Long> paymentsPais
         var amount = new BigDecimal(match.group(1).replace(",", "") +
                 (match.group(2) == null ? "" : match.group(2))).movePointRight(2);
         if (amount.precision() > 15) return null;
-        long fee = amount.longValueExact();
+        return forFee(amount.longValueExact(), option);
+    }
+
+    static FeePlan forFee(long fee, String option) {
         if (FULL.equals(option)) {
             long discount = (fee + 10) / 20;
             return new FeePlan(fee, discount, List.of(fee - discount));
