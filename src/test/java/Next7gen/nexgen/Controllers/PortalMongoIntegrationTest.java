@@ -35,6 +35,58 @@ class PortalMongoIntegrationTest {
     Next7gen.nexgen.Services.EmailService mail;
     @Autowired MockMvc mvc;
     @Test
+    void upiFees() throws Exception {
+        var a = new Next7gen.nexgen.Models.Admission();
+        a.setName("Test");
+        a.setCourse("Demo");
+        a.setPayment("Installments (2 Months)");
+        a.setEmail("test@example.com");
+        a.setPaymentKey(java.util.UUID.randomUUID().toString());
+        a.setFeePlan(new Next7gen.nexgen.Models.FeePlan(10001,0,java.util.List.of(5001L,5000L)));
+        db.insert(a);
+        try {
+            String fees = "/api/payments/fees", review = "/api/payments/review", auth = "Authorization";
+            String student = "Bearer "+a.getPaymentKey(), master = "Bearer "+tokens.issue("admin","ADMIN");
+            mvc.perform(get(fees)).andExpect(status().isForbidden());
+            mvc.perform(get(review).param("status","Pending").header(auth,student)).andExpect(status().isForbidden());
+            String body = mvc.perform(get(fees).header(auth,student)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            String png = JsonPath.read(body,"$.qr");
+            var im = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(java.util.Base64.getDecoder().decode(png)));
+            var src = new com.google.zxing.RGBLuminanceSource(320,320,im.getRGB(0,0,320,320,null,0,320));
+            var qr = new com.google.zxing.qrcode.QRCodeReader().decode(new com.google.zxing.BinaryBitmap(
+                    new com.google.zxing.common.HybridBinarizer(src))).getText();
+            assertEquals("upi://pay?pa=9006569730%40kotakbank&pn=AYUSH%20VERMA&am=50.01&cu=INR",qr);
+            String claim = """
+                    {"step":0,"utr":"012345678901","amount":1,"vpa":"9006569730@kotakbank"}
+                    """;
+            var json = MediaType.APPLICATION_JSON;
+            mvc.perform(post(fees).header(auth,student).contentType(json).content(claim.replace("0123","a")))
+                    .andExpect(status().isBadRequest());
+            for (boolean approve : new boolean[]{false,true}) {
+                mvc.perform(post(fees).header(auth,student).contentType(json).content(claim)).andExpect(status().isOk());
+                mvc.perform(post(fees).header(auth,student).contentType(json).content(claim)).andExpect(status().isConflict());
+                mvc.perform(get(fees).header(auth,student)).andExpect(jsonPath("$.qr").doesNotExist());
+                String queue = mvc.perform(get(review).header(auth,master).param("status","Pending"))
+                        .andExpect(jsonPath("$[0].amount").value(5001)).andReturn().getResponse().getContentAsString();
+                String path = review+"/"+JsonPath.read(queue,"$[0]._id");
+                String decision = "{\"approve\":"+approve+",\"utr\":\"012345678901\",\"reason\":\"Check UTR\"}";
+                mvc.perform(put(path).header(auth,student).contentType(json).content(decision)).andExpect(status().isForbidden());
+                mvc.perform(put(path).header(auth,master).contentType(json).content(decision)).andExpect(status().isOk());
+                mvc.perform(put(path).header(auth,master).contentType(json).content(decision)).andExpect(status().isConflict());
+            }
+            mvc.perform(get(fees).header(auth,student)).andExpect(jsonPath("$.step").value(1))
+                    .andExpect(jsonPath("$.rows[0].receipt").isNotEmpty());
+            mvc.perform(post(fees).header(auth,student).contentType(json).content(claim.replace(":0",":1")))
+                    .andExpect(status().isConflict());
+        } finally {
+            db.remove(a);
+            db.remove(org.springframework.data.mongodb.core.query.Query.query(
+                    org.springframework.data.mongodb.core.query.Criteria.where("admissionId").is(a.getId())),"upi_claims");
+        }
+    }
+
+    @Test
     void timedOfferControlsAdmissionAndCatalog() throws Exception {
         var course = db.insert(new Next7gen.nexgen.Models.Course("Offer demo","₹10,000","2 months","",""));
         var id = course.getId();
@@ -63,9 +115,13 @@ class PortalMongoIntegrationTest {
         org.mockito.Mockito.when(mail.sendAdmissionNotifications(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new Next7gen.nexgen.Services.EmailService.NotificationResult(true,true));
         mvc.perform(post("/api/admissions").contentType(MediaType.APPLICATION_JSON).content(admission))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentKey").isNotEmpty());
+        mvc.perform(get("/api/admissions").header("Authorization",admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].paymentKey").doesNotExist());
         var saved = db.findAll(Next7gen.nexgen.Models.Admission.class).getFirst();
         assertEquals(java.util.List.of(760000L),saved.getFeePlan().paymentsPaise());
+        mvc.perform(get("/api/payments/fees").header("Authorization","Bearer "+saved.getPaymentKey()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].amount").value(760000));
         mvc.perform(delete(path)).andExpect(status().isForbidden());
         mvc.perform(delete(path).header("Authorization",admin)).andExpect(status().isConflict());
         mvc.perform(put(path).header("Authorization",admin).contentType(MediaType.APPLICATION_JSON)

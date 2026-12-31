@@ -25,6 +25,10 @@ public class Admission {
     @NotBlank(message = "Choose a payment option")
     private String payment;
     private FeePlan feePlan;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String paymentKey;
+    public String getPaymentKey() { return paymentKey; }
+    public void setPaymentKey(String paymentKey) { this.paymentKey = paymentKey; }
     @org.springframework.data.annotation.Transient
     private Long quotedFeePaise;
     public Long getQuotedFeePaise() { return quotedFeePaise; }

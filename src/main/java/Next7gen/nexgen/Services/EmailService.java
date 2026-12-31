@@ -115,12 +115,14 @@ public class EmailService {
                 Payment: %s
                 Submitted: %s
 
+                %s
                 Our team will review your application and contact you within 24 hours.
 
                 Best regards,
                 Next7Gen Institute Team
                 """, admission.getName(), admission.getName(), admission.getEmail(), admission.getPhone(),
-                admission.getCourse(), paymentDetails(admission), admission.getTimestamp());
+                admission.getCourse(), paymentDetails(admission), admission.getTimestamp(),
+                admission.getPaymentKey() == null ? "" : "Your private fee page (do not forward):\nhttps://nexts7ge.netlify.app/#/fees/" + admission.getPaymentKey() + "\n");
     }
 
     private String buildAdminEmail(Admission admission) {

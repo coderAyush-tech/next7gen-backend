@@ -61,6 +61,7 @@ public class AdmissionController {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Course fee unavailable. Please contact the institute."));
             }
 
+            admission.setPaymentKey(java.util.UUID.randomUUID().toString());
             Admission saved = admissionRepository.save(admission);
             EmailService.NotificationResult notification = emailService.sendAdmissionNotifications(saved);
 
@@ -70,7 +71,7 @@ public class AdmissionController {
                         "message", notification.studentDelivered()
                                 ? "Application saved. Confirmation email sent. The institute notification failed."
                                 : "Application saved, but confirmation email could not be sent. Please contact the institute.",
-                        "id", saved.getId(),
+                        "id", saved.getId(), "paymentKey", admission.getPaymentKey(),
                         "studentEmailSent", notification.studentDelivered(),
                         "adminEmailSent", notification.adminDelivered()
                 ));
@@ -79,7 +80,7 @@ public class AdmissionController {
             return ResponseEntity.ok(Map.of(
                     "success", true,
                     "message", "Application submitted successfully. A confirmation email has been sent.",
-                    "id", saved.getId(),
+                    "id", saved.getId(), "paymentKey", admission.getPaymentKey(),
                     "studentEmailSent", true,
                     "adminEmailSent", true
             ));
